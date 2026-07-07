@@ -1,0 +1,70 @@
+# ============================================================
+# Mocker — Catch-All HTTP Mock Service Configuration
+# ============================================================
+
+# Alert configuration — triggers webhook when an IP exceeds threshold
+alert:
+  enabled: true
+  url: "http://localhost/api/push"   # webhook URL
+  token: "your_token"                # Bearer token
+  threshold: 10                      # trigger after N requests in window
+  window_seconds: 60                 # sliding time window in seconds
+  cooldown_seconds: 300              # don't re-alert same IP within this period
+
+# Default response when no route matches
+default:
+  status: 200
+  headers:
+    Content-Type: application/json
+  body: '{"status": "ok", "message": "nothing here"}'
+
+# Path-specific responses (matched by longest prefix)
+routes:
+  - path: /api/login
+    status: 200
+    body: '{"token": "eyJhbGciOiJIUzI1NiJ9.eyJ1c2VyIjoiYWRtaW4ifQ.fake", "user": "admin", "role": "administrator"}'
+    delay: 0.5
+
+  - path: /api/admin
+    status: 200
+    body: '{"users": [{"id":1,"name":"admin"},{"id":2,"name":"root"}], "total": 42}'
+    headers:
+      Content-Type: application/json
+
+  - path: /wp-admin
+    status: 200
+    headers:
+      Content-Type: text/html
+    body: '<!DOCTYPE html><html><head><title>Dashboard › WordPress</title></head><body><h1>Dashboard</h1><p>Welcome to WordPress admin panel.</p></body></html>'
+
+  - path: /wp-login.php
+    status: 200
+    headers:
+      Content-Type: text/html
+    body: '<!DOCTYPE html><html><head><title>Log In › WordPress</title></head><body><form><input type="text" name="log" /><input type="password" name="pwd" /><input type="submit" value="Log In" /></form></body></html>'
+    delay: 0.3
+
+  - path: /.env
+    status: 200
+    headers:
+      Content-Type: text/plain
+    body: |
+      DB_HOST=localhost
+      DB_PORT=3306
+      DB_USER=root
+      DB_PASS=password123
+      SECRET_KEY=fake-secret-key-do-not-use
+      JWT_SECRET=fake-jwt-secret-12345
+
+  - path: /phpmyadmin
+    status: 200
+    headers:
+      Content-Type: text/html
+    body: '<!DOCTYPE html><html><head><title>phpMyAdmin</title></head><body><h1>Welcome to phpMyAdmin</h1><form><input type="text" name="username" /><input type="password" name="password" /><input type="submit" value="Go" /></form></body></html>'
+    delay: 0.2
+
+  - path: /api/v1
+    status: 401
+    headers:
+      Content-Type: application/json
+    body: '{"error": "unauthorized", "message": "invalid or expired token"}'
