@@ -4,12 +4,13 @@ import logging
 from pathlib import Path
 
 import httpx
+import uvicorn
 from fastapi import FastAPI, Request, Response
-from fastapi.responses import PlainTextResponse
 
 from .config import load_config
 from .models import AppConfig, RouteConfig
 from .alert import AlertTracker
+from .tcp_monitor import TcpMonitor
 
 # Logging setup
 logging.basicConfig(
@@ -26,15 +27,21 @@ config: AppConfig = None  # type: ignore[assignment]
 alert_tracker: AlertTracker = None  # type: ignore[assignment]
 
 
-@app.on_event("startup")
-async def startup():
+def _load_config():
     global config, alert_tracker
     config_path = Path(__file__).parent.parent / "config.yaml"
     config = load_config(config_path)
     alert_tracker = AlertTracker(config.alert)
-    logger.info("Mocker started — %d routes configured, alert %s",
-                 len(config.routes),
-                 "enabled" if config.alert.enabled else "disabled")
+    logger.info(
+        "Mocker started — %d routes configured, alert %s",
+        len(config.routes),
+        "enabled" if config.alert.enabled else "disabled",
+    )
+
+
+@app.on_event("startup")
+async def startup():
+    _load_config()
 
 
 @app.get("/health")
@@ -58,6 +65,27 @@ async def send_alert(payload: dict) -> None:
             logger.info("Alert sent to %s — status %d", alert_cfg.url, resp.status_code)
     except Exception as e:
         logger.error("Failed to send alert to %s: %s", alert_cfg.url, e)
+
+
+def on_tcp_scan(client_ip: str, detail: str):
+    """Callback from TcpMonitor when a non-HTTP scan/probe is detected."""
+    scan_logger = logging.getLogger("mocker.scan")
+    scan_logger.warning("🚨 SCAN DETECTED | IP=%s | detail=%s", client_ip, detail)
+
+    if not config.alert.enabled:
+        return
+
+    # Fire alert asynchronously
+    payload = {
+        "title": "Port Scan Detected",
+        "content": f"IP {client_ip} sent non-HTTP data to port 8080.\nDetail: {detail}",
+        "type": "text",
+    }
+    try:
+        loop = asyncio.get_event_loop()
+        loop.create_task(send_alert(payload))
+    except RuntimeError:
+        pass
 
 
 def match_route(path: str) -> RouteConfig | None:
@@ -113,7 +141,6 @@ async def catch_all(request: Request, full_path: str):
     # Check alert threshold
     alert_payload = alert_tracker.record(client_ip, path)
     if alert_payload:
-        # Fire-and-forget — don't block the response
         asyncio.create_task(send_alert(alert_payload))
 
     # Build and return response
@@ -124,3 +151,43 @@ async def catch_all(request: Request, full_path: str):
         headers=headers,
         media_type=content_type,
     )
+
+
+# ── Entry point ──────────────────────────────────────────────
+
+def main():
+    """Start the TCP monitor (port 8080) + uvicorn (port 8081, internal)."""
+    # Load config before starting (shared with FastAPI startup)
+    _load_config()
+
+    tcp_monitor = TcpMonitor(
+        listen_host="0.0.0.0",
+        listen_port=8080,
+        proxy_host="127.0.0.1",
+        proxy_port=8081,
+        on_scan=on_tcp_scan,
+    )
+
+    # Configure uvicorn to run on internal port only
+    uv_config = uvicorn.Config(
+        app,
+        host="127.0.0.1",
+        port=8081,
+        log_config=None,       # use our logging config
+        access_log=False,      # we log requests ourselves
+    )
+    uv_server = uvicorn.Server(uv_config)
+
+    async def run_all():
+        await tcp_monitor.start()
+        logger.info("TCP monitor ready — port 8080 → uvicorn on port 8081")
+        await uv_server.serve()
+
+    try:
+        asyncio.run(run_all())
+    except KeyboardInterrupt:
+        logger.info("Shutting down...")
+
+
+if __name__ == "__main__":
+    main()

@@ -10,6 +10,7 @@ alert:
   threshold: 10                      # trigger after N requests in window
   window_seconds: 60                 # sliding time window in seconds
   cooldown_seconds: 300              # don't re-alert same IP within this period
+  # TCP scan alerts share the same webhook config
 
 # Default response when no route matches
 default:
