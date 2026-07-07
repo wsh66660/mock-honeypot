@@ -68,14 +68,10 @@ async def send_alert(payload: dict) -> None:
 
 
 def on_tcp_scan(client_ip: str, detail: str):
-    """Callback from TcpMonitor when a non-HTTP scan/probe is detected."""
-    scan_logger = logging.getLogger("mocker.scan")
-    scan_logger.warning("🚨 SCAN DETECTED | IP=%s | detail=%s", client_ip, detail)
-
+    """Callback from TcpMonitor — fire alert webhook. Logging already done by tcp_monitor."""
     if not config.alert.enabled:
         return
 
-    # Fire alert asynchronously
     payload = {
         "title": "Port Scan Detected",
         "content": f"IP {client_ip} sent non-HTTP data to port 8080.\nDetail: {detail}",

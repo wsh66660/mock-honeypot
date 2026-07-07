@@ -2,8 +2,7 @@ services:
   mocker:
     build: .
     container_name: mocker
-    ports:
-      - "8080:8080"
+    network_mode: host                # 使用宿主机网络，获取真实客户端 IP
     volumes:
       - ./config.yaml:/app/config.yaml:ro
     restart: unless-stopped

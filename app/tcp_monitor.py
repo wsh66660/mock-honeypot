@@ -51,6 +51,8 @@ class TcpMonitor:
         self.proxy_port = proxy_port
         self.on_scan = on_scan
         self._server: Optional[asyncio.AbstractServer] = None
+        self.scan_count: int = 0
+        self.probe_count: int = 0
 
     async def start(self):
         self._server = await asyncio.start_server(
@@ -90,28 +92,31 @@ class TcpMonitor:
         try:
             data = await asyncio.wait_for(reader.read(4096), timeout=3.0)
         except asyncio.TimeoutError:
+            self.probe_count += 1
             elapsed_ms = (time.time() - start_time) * 1000
             logger.warning(
-                "🔍 TCP PROBE | IP=%s | timeout=no data in 3s | %.0fms",
-                client_ip, elapsed_ms,
+                "🔍 TCP PROBE #%d | IP=%s | timeout=no data in 3s | %.0fms",
+                self.probe_count, client_ip, elapsed_ms,
             )
             self._maybe_alert_scan(client_ip, "<timeout, no data>")
             writer.close()
             return
         except (ConnectionError, OSError) as e:
+            self.probe_count += 1
             elapsed_ms = (time.time() - start_time) * 1000
             logger.warning(
-                "🔍 TCP PROBE | IP=%s | error=%s | %.0fms",
-                client_ip, e, elapsed_ms,
+                "🔍 TCP PROBE #%d | IP=%s | error=%s | %.0fms",
+                self.probe_count, client_ip, e, elapsed_ms,
             )
             writer.close()
             return
 
         if not data:
+            self.probe_count += 1
             elapsed_ms = (time.time() - start_time) * 1000
             logger.warning(
-                "🔍 TCP PROBE | IP=%s | data=empty | %.0fms",
-                client_ip, elapsed_ms,
+                "🔍 TCP PROBE #%d | IP=%s | data=empty | %.0fms",
+                self.probe_count, client_ip, elapsed_ms,
             )
             self._maybe_alert_scan(client_ip, "<empty connection>")
             writer.close()
@@ -125,12 +130,13 @@ class TcpMonitor:
             await self._proxy_to_uvicorn(data, reader, writer, client_ip)
         else:
             # Non-HTTP scan
+            self.scan_count += 1
             elapsed_ms = (time.time() - start_time) * 1000
             hex_dump = data[:256].hex()
             fingerprint = self._fingerprint(data)
             logger.warning(
-                "🚨 PORT SCAN | IP=%s | bytes=%d | hex=%s%s | %.0fms",
-                client_ip, len(data), hex_dump, fingerprint, elapsed_ms,
+                "🚨 PORT SCAN #%d | IP=%s | bytes=%d | hex=%s%s | %.0fms",
+                self.scan_count, client_ip, len(data), hex_dump, fingerprint, elapsed_ms,
             )
             self._maybe_alert_scan(client_ip, f"hex:{hex_dump}{fingerprint}")
             writer.close()
