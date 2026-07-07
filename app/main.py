@@ -98,7 +98,8 @@ def match_route(path: str) -> RouteConfig | None:
 )
 async def catch_all(request: Request, full_path: str):
     start_time = time.time()
-    client_ip = request.client.host if request.client else "unknown"
+    # Prefer X-Real-IP (set by TCP monitor when PROXY Protocol parsed)
+    client_ip = request.headers.get("X-Real-IP") or (request.client.host if request.client else "unknown")
     method = request.method
     path = f"/{full_path}"
 
